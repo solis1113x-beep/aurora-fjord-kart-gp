@@ -6,7 +6,12 @@ circuit under the northern lights.
 
 You start 5th on the grid. Fight forward with item boxes (turbo star, aurora
 shield, banana peel, frost nova), coin lines that raise your top speed, drift
-mini-boosts through the hairpins and slipstream tows behind rivals. Live
+mini-boosts (blue, then orange super mini-turbo) through the hairpins,
+slipstream tows behind rivals and glowing aurora boost pads on the racing
+line. Boosting streams speed lines past the camera, every kart throws a
+headlight cone and coloured underglow on the snow, floating callouts mark
+mini-turbos and pad boosts, and a flashing WRONG WAY warning catches you
+if you spin round and charge back into traffic. Live
 standings, a minimap, lap timing and a podium finish round out the race.
 Three rival difficulties and six kart colours on the menu.
 

@@ -50,6 +50,8 @@ const game = {
   karts: [],
   boxes: [],
   coins: [],
+  pads: [],
+  floaters: [],
   bananas: [],
   particles: [],
   skids: [],
@@ -75,7 +77,7 @@ function makeKart(def, isPlayer, slot) {
     lap: 1, finished: false, finishTime: 0, place: slot + 1,
     item: null, roulette: 0, useDelay: 0,
     boost: 0, shield: 0, spin: 0, slow: 0, slip: 0,
-    drifting: false, driftCharge: 0, driftDir: 0,
+    drifting: false, driftCharge: 0, driftDir: 0, padCooldown: 0, wrongWay: 0,
     coins: 0, aiOffset: 0, aiSkill: 1, aiWobble: rnd() * Math.PI * 2,
     lapStart: 0, lastLap: 0, bestLap: 0, wheelSpin: 0, bumpCooldown: 0, stuck: 0,
   };
@@ -97,6 +99,7 @@ function resetRace() {
   game.finishOrder = [];
   game.bananas = [];
   game.particles = [];
+  game.floaters = [];
   game.skids = [];
   game.confetti = [];
   game.raceTime = 0;
@@ -134,7 +137,17 @@ function resetRace() {
       game.coins.push({ x: p.x, y: p.y, active: true, respawn: 0, phase: i * 0.6 });
     }
   }
+  // Aurora boost pads on the racing line: hit one for a short surge.
+  game.pads = [];
+  for (const [frac, lateral] of [[0.10, -34], [0.31, 30], [0.52, -28], [0.72, 34], [0.94, 0]]) {
+    const p = track.pointAt(frac * track.length, lateral);
+    game.pads.push({ x: p.x, y: p.y, angle: p.angle, phase: frac * 9 });
+  }
   snapCamera();
+}
+
+function floater(x, y, text, color = '#7ce7ff') {
+  game.floaters.push({ x, y, text, color, life: 1.15 });
 }
 
 function player() { return game.karts.find((k) => k.isPlayer); }
@@ -337,7 +350,7 @@ function driveKart(kart, input, dt) {
   } else {
     if (wasDrifting && kart.driftCharge > 0.45) {
       kart.boost = Math.max(kart.boost, kart.driftCharge > 0.95 ? 0.95 : 0.5);
-      if (kart.isPlayer) audio.driftBoost();
+      if (kart.isPlayer) { audio.driftBoost(); floater(kart.x, kart.y - 46, kart.driftCharge > 0.95 ? 'SUPER MINI-TURBO!' : 'MINI-TURBO!', kart.driftCharge > 0.95 ? '#ffb84d' : '#7ce7ff'); }
       burst(kart.x, kart.y, '#7ce7ff', 10, 120);
     }
     kart.driftCharge = 0;
@@ -391,6 +404,8 @@ function updateProgress(kart) {
   kart.sampleIdx = near.index;
   kart.lateral = near.lateral;
   kart.offroad = Math.abs(near.lateral) > ROAD_HALF + 6;
+  const headingErr = Math.abs(angleDiff(kart.angle, track.samples[near.index].angle));
+  kart.wrongWay = headingErr > 2.2 && kart.speed > 60 ? kart.wrongWay + 1 : 0;
   let delta = near.dist - kart.lastDist;
   if (delta > track.length / 2) delta -= track.length;
   if (delta < -track.length / 2) delta += track.length;
@@ -480,6 +495,19 @@ function collideKarts(dt) {
 }
 
 function updatePickups(dt) {
+  for (const kart of game.karts) {
+    kart.padCooldown = Math.max(0, kart.padCooldown - dt);
+    if (kart.finished || kart.spin > 0 || kart.padCooldown > 0) continue;
+    for (const pad of game.pads) {
+      if (Math.hypot(kart.x - pad.x, kart.y - pad.y) < 46) {
+        kart.padCooldown = 4;
+        kart.boost = Math.max(kart.boost, 1.15);
+        burst(pad.x, pad.y, '#2ee6c8', 18, 200);
+        if (kart.isPlayer) { audio.boost(); floater(kart.x, kart.y - 46, 'AURORA BOOST!', '#2ee6c8'); game.shake = Math.max(game.shake, 2.5); }
+        break;
+      }
+    }
+  }
   for (const box of game.boxes) {
     if (!box.active) {
       box.respawn -= dt;
@@ -622,6 +650,11 @@ function update(dt) {
     const d = Math.max(0, 1 - pt.drag * dt);
     pt.vx *= d; pt.vy *= d;
   }
+  for (let i = game.floaters.length - 1; i >= 0; i--) {
+    const f = game.floaters[i];
+    f.life -= dt; f.y -= dt * 52;
+    if (f.life <= 0) game.floaters.splice(i, 1);
+  }
   for (let i = game.skids.length - 1; i >= 0; i--) {
     game.skids[i].life -= dt;
     if (game.skids[i].life <= 0) game.skids.splice(i, 1);
@@ -686,6 +719,17 @@ function drawKart(kart) {
 
   ctx.save();
   ctx.translate(x, y);
+  // Aurora underglow in the kart's own colour.
+  if (!kart.portrait) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 52);
+    glow.addColorStop(0, kart.color + '55');
+    glow.addColorStop(1, kart.color + '00');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.ellipse(0, 4, 52, 36, kart.angle, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   // Shadow
   ctx.fillStyle = 'rgba(3,12,20,0.42)';
   ctx.beginPath(); ctx.ellipse(5, 9, 34, 21, kart.angle, 0, Math.PI * 2); ctx.fill();
@@ -892,6 +936,25 @@ function renderWorld() {
   }
   ctx.globalAlpha = 1;
 
+  // Aurora boost pads: pulsing teal chevrons on the road.
+  for (const pad of game.pads) {
+    ctx.save();
+    ctx.translate(pad.x, pad.y);
+    ctx.rotate(pad.angle);
+    const pulse = 0.72 + Math.sin(game.time * 5 + pad.phase) * 0.28;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = `rgba(46,230,200,${0.24 * pulse})`;
+    roundRect(ctx, -42, -36, 84, 72, 14); ctx.fill();
+    ctx.strokeStyle = `rgba(46,230,200,${0.85 * pulse})`;
+    ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const off of [-20, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(off - 10, -25); ctx.lineTo(off + 15, 0); ctx.lineTo(off - 10, 25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Coins: spinning gold discs.
   for (const coin of game.coins) {
     if (!coin.active) continue;
@@ -954,6 +1017,18 @@ function renderWorld() {
     ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
+  // Floating event text (mini-turbo, boost pads).
+  for (const f of game.floaters) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, f.life * 1.6);
+    ctx.font = '900 25px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(4,16,28,0.85)';
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.restore();
+  }
   // Confetti at the finish.
   for (const c of game.confetti) {
     ctx.save();
@@ -994,6 +1069,25 @@ function renderWorld() {
   vig.addColorStop(1, 'rgba(2,8,16,0.42)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
+  // Speed lines streaming past while the player is boosting.
+  const pl = player();
+  if (pl && pl.boost > 0 && game.state === 'race') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(190,245,255,0.5)';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.2;
+      const r0 = 330 + ((game.time * 900 + i * 137) % 260);
+      const len = 46 + (i % 4) * 22;
+      ctx.lineWidth = 2 + (i % 3);
+      ctx.globalAlpha = 0.16 + (i % 5) * 0.07;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0 * 0.72);
+      ctx.lineTo(W / 2 + Math.cos(a) * (r0 + len), H / 2 + Math.sin(a) * (r0 + len) * 0.72);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 function panel(x, y, w, h, alpha = 0.72) {
@@ -1057,6 +1151,17 @@ function drawHUD() {
   ctx.font = 'bold 12.5px system-ui, sans-serif';
   ctx.fillText(`LAST ${fmtTime(p.lastLap)}   BEST ${fmtTime(p.bestLap)}`, W / 2, 76);
   ctx.textAlign = 'left';
+  // Wrong-way warning, flashing under the clock.
+  if (p.wrongWay > 18 && game.state === 'race' && Math.floor(game.time * 3) % 2 === 0) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '900 30px system-ui, sans-serif';
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(60,4,10,0.9)';
+    ctx.strokeText('⚠ WRONG WAY!', W / 2, 126);
+    ctx.fillStyle = '#ff5f6e';
+    ctx.fillText('⚠ WRONG WAY!', W / 2, 126);
+    ctx.restore();
+  }
 
   // Minimap, top right.
   const mapW = 252, mapH = 172, mapX = W - mapW - 22, mapY = 20;
@@ -1072,6 +1177,10 @@ function drawHUD() {
   ctx.closePath();
   ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.stroke();
   ctx.strokeStyle = '#3d5a78'; ctx.lineWidth = 6; ctx.stroke();
+  for (const pad of game.pads) {
+    ctx.fillStyle = 'rgba(46,230,200,0.9)';
+    ctx.beginPath(); ctx.arc(pad.x * sx, pad.y * sy, 3, 0, Math.PI * 2); ctx.fill();
+  }
   const st = track.pointAt(0, 0);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(st.x * sx - 5, st.y * sy - 2, 10, 4);
@@ -1514,7 +1623,7 @@ function stageShot(name) {
   } else if (name === 'race') {
     game.state = 'race';
     game.raceTime = 31.6;
-    const base = track.length * 1.36; // lap 2, heading for the item row
+    const base = track.length * 1.295; // lap 2, aurora boost pad just ahead
     const spots = [
       [190, -38, 430], [128, 34, 418], [64, -6, 405], [-58, 42, 392],
       [-128, -40, 380], [-205, 8, 366], [-292, -30, 350],
@@ -1530,6 +1639,7 @@ function stageShot(name) {
     p.boost = 1.6; p.lastLap = 15.4; p.bestLap = 15.4; p.lapStart = 16.2;
     rivals[2].shield = 5;
     updatePlaces();
+    floater(p.x, p.y - 52, 'AURORA BOOST!', '#2ee6c8');
     banner('LAP 2', 'last lap 0:15.4 · 4th place', 9);
     game.banner.born = game.time - 0.6;
     snapCamera();
@@ -1562,6 +1672,7 @@ function stageShot(name) {
       game.skids.push({ x: s.x, y: s.y, angle: s.angle + 0.3, life: 3 });
     }
     spray(p, '#ffb84d', 26, 0.6);
+    floater(p.x, p.y - 52, 'SUPER MINI-TURBO!', '#ffb84d');
     updatePlaces();
     banner('FINAL LAP!', 'drift boost charged — release Shift!', 9);
     game.banner.born = game.time - 0.6;

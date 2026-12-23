@@ -2,7 +2,9 @@
 // A complete night kart racer in plain canvas 2D: eight karts on a lantern-lit
 // fjord circuit under the aurora, a countdown grid start, five laps, item boxes
 // (turbo star, aurora shield, banana peel, frost nova), coins, drifting with
-// mini-boosts, slipstreams, rubber-banded rivals, a live minimap, standings and
+// two-tier mini-turbos, slipstreams, aurora boost pads, speed lines and
+// floating boost callouts, a wrong-way warning, rubber-banded rivals, a live
+// minimap (boost pads dotted in teal), standings and
 // a podium finish. It all lives in game/ as static files with no network request
 // and synthesized WebAudio sound.
 // This program hands the game in: it copies game/ and screenshots/ from beside
