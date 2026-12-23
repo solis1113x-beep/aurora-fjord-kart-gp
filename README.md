@@ -8,11 +8,17 @@ You start 5th on the grid. Fight forward with item boxes (turbo star, aurora
 shield, banana peel, frost nova), coin lines that raise your top speed, drift
 mini-boosts (blue, then orange super mini-turbo) through the hairpins,
 slipstream tows behind rivals and glowing aurora boost pads on the racing
-line. Boosting streams speed lines past the camera, every kart throws a
-headlight cone and coloured underglow on the snow, floating callouts mark
-mini-turbos and pad boosts, and a flashing WRONG WAY warning catches you
-if you spin round and charge back into traffic. Live
-standings, a minimap, lap timing and a podium finish round out the race.
+line. Tap the throttle in the green on the countdown rev meter for a
+rocket start (hold it too long and you wheelspin). Boosting streams speed
+lines past the camera, every kart throws a headlight cone and coloured
+underglow on the snow, front wheels visibly turn with your steering, and
+floating callouts mark drift tiers as they charge, pad boosts and every
+place you gain or lose. A flashing WRONG WAY warning catches you if you
+spin round and charge back into traffic. The HUD adds lap dots, a
+whole-race progress bar with every kart on it, live standings, a minimap
+and lap timing; a podium finish rounds out the race. The menu shows
+tonight's grid, the item guide and your kart in its chosen colour, under
+layered aurora curtains reflected in the fjord and the frozen pond.
 Three rival difficulties and six kart colours on the menu.
 
 ## Play

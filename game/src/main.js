@@ -64,6 +64,7 @@ const game = {
   shot: null,
   menuT: 0,
   hintUntil: 0,
+  lastPlace: 5, placeFlash: 0, revHeld: 0,
 };
 const keys = new Set();
 const mouse = { x: W / 2, y: H / 2, down: false };
@@ -80,6 +81,7 @@ function makeKart(def, isPlayer, slot) {
     drifting: false, driftCharge: 0, driftDir: 0, padCooldown: 0, wrongWay: 0,
     coins: 0, aiOffset: 0, aiSkill: 1, aiWobble: rnd() * Math.PI * 2,
     lapStart: 0, lastLap: 0, bestLap: 0, wheelSpin: 0, bumpCooldown: 0, stuck: 0,
+    steerVis: 0, driftTier: 0,
   };
 }
 
@@ -104,6 +106,7 @@ function resetRace() {
   game.confetti = [];
   game.raceTime = 0;
   game.banner = null;
+  game.lastPlace = 5; game.placeFlash = 0; game.revHeld = 0;
   // Grid order: rivals shuffled, player starts 5th and has to fight forward.
   const order = [...RIVALS];
   for (let i = order.length - 1; i > 0; i--) {
@@ -339,11 +342,21 @@ function driveKart(kart, input, dt) {
 
   // Steering: sharper at kart speeds, lazy when crawling, flipped in reverse.
   const speedFactor = Math.min(1, Math.abs(fwd) / 150) * (1 - Math.min(0.35, Math.abs(fwd) / 1600));
+  kart.steerVis += (input.steer - kart.steerVis) * Math.min(1, dt * 11);
   const wasDrifting = kart.drifting;
   kart.drifting = input.drift && Math.abs(input.steer) > 0.15 && fwd > 215 && !kart.offroad;
   if (kart.drifting) {
     kart.driftDir = Math.sign(input.steer);
     kart.driftCharge = Math.min(1.6, kart.driftCharge + dt);
+    const tier = kart.driftCharge > 0.95 ? 2 : kart.driftCharge > 0.45 ? 1 : 0;
+    if (tier > kart.driftTier) {
+      kart.driftTier = tier;
+      burst(kart.x, kart.y, tier === 2 ? '#ffb84d' : '#7ce7ff', 12, 150);
+      if (kart.isPlayer) {
+        audio.coin();
+        floater(kart.x, kart.y - 52, tier === 2 ? 'SUPER READY — RELEASE!' : 'MINI-TURBO READY!', tier === 2 ? '#ffb84d' : '#7ce7ff');
+      }
+    }
     if (rnd() < 0.75) spray(kart, kart.driftCharge > 0.85 ? '#ffb84d' : '#7ce7ff', 2, 0.5);
     game.skids.push({ x: kart.x, y: kart.y, angle: kart.angle, life: 3.2 });
     if (game.skids.length > 420) game.skids.splice(0, game.skids.length - 420);
@@ -353,7 +366,7 @@ function driveKart(kart, input, dt) {
       if (kart.isPlayer) { audio.driftBoost(); floater(kart.x, kart.y - 46, kart.driftCharge > 0.95 ? 'SUPER MINI-TURBO!' : 'MINI-TURBO!', kart.driftCharge > 0.95 ? '#ffb84d' : '#7ce7ff'); }
       burst(kart.x, kart.y, '#7ce7ff', 10, 120);
     }
-    kart.driftCharge = 0;
+    kart.driftCharge = 0; kart.driftTier = 0;
   }
   const steerRate = kart.drifting ? 3.5 : 2.55;
   kart.angle += input.steer * steerRate * speedFactor * dt * (fwd < -4 ? -1 : 1);
@@ -396,6 +409,7 @@ function driveKart(kart, input, dt) {
   kart.wheelSpin += kart.speed * dt * 0.09;
   if (kart.boost > 0 && rnd() < 0.9) spray(kart, rnd() < 0.5 ? '#ffb84d' : '#ff7a59', 2, 0.35);
   if (kart.offroad && Math.abs(kart.speed) > 90 && rnd() < 0.8) spray(kart, '#e8f4fb', 2, 0.9);
+  if (kart.isPlayer && kart.offroad && Math.abs(kart.speed) > 170) game.shake = Math.max(game.shake, 1.6);
   if (kart.slow > 0 && rnd() < 0.4) spray(kart, '#bfe9ff', 1, 0.8);
 }
 
@@ -601,9 +615,13 @@ function update(dt) {
   game.time += dt;
   game.menuT += dt;
   if (game.shake > 0) game.shake = Math.max(0, game.shake - dt * 26);
+  game.placeFlash = Math.max(0, game.placeFlash - dt);
 
   if (game.state === 'countdown') {
     game.countdown -= dt;
+    const revving = keys.has('KeyW') || keys.has('ArrowUp') || mouse.down;
+    game.revHeld = revving ? game.revHeld + dt : 0;
+    if (revving && rnd() < 0.6) spray(player(), '#ffb84d', 1, 0.3);
     const stage = game.countdown > 2.9 ? 0 : game.countdown > 1.95 ? 1 : game.countdown > 1.0 ? 2 : game.countdown > 0 ? 3 : 4;
     if (stage !== game.countStage) {
       game.countStage = stage;
@@ -612,7 +630,16 @@ function update(dt) {
         audio.countBeep(true);
         game.state = 'race';
         game.hintUntil = game.time + 7;
-        banner('GO!', '5 laps · first across the line wins', 1.5);
+        const p0 = player();
+        if (game.revHeld > 0.04 && game.revHeld < 0.5) {
+          p0.boost = 1.15; audio.boost(); game.shake = Math.max(game.shake, 3);
+          banner('ROCKET START!', 'perfect rev — boost!', 1.6);
+          burst(p0.x, p0.y, '#ffb84d', 26, 220);
+        } else if (game.revHeld >= 1.1) {
+          p0.slow = 0.8; audio.splat();
+          banner('GO!', 'wheelspin! tap W just before GO next time', 1.8);
+          spray(p0, '#e8f4fb', 22, 1);
+        } else banner('GO!', '5 laps · first across the line wins', 1.5);
         for (const kart of game.karts) kart.lapStart = 0;
       }
     }
@@ -640,6 +667,16 @@ function update(dt) {
     }
     updatePickups(dt);
     updatePlaces();
+    const pp = player();
+    if (game.state === 'race' && pp && game.raceTime > 2.5 && pp.place !== game.lastPlace) {
+      const gained = pp.place < game.lastPlace;
+      if (game.placeFlash <= 0) {
+        floater(pp.x, pp.y - 58, `${gained ? '▲' : '▼'} ${ordinal(pp.place).toUpperCase()}!`, gained ? '#2ee6c8' : '#ff8a94');
+        if (gained) audio.coin();
+      }
+      game.placeFlash = 0.9;
+      game.lastPlace = pp.place;
+    }
   }
 
   for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -734,20 +771,24 @@ function drawKart(kart) {
   ctx.fillStyle = 'rgba(3,12,20,0.42)';
   ctx.beginPath(); ctx.ellipse(5, 9, 34, 21, kart.angle, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(kart.angle);
-  const lean = kart.drifting ? kart.driftDir * 0.16 : 0;
+  const lean = (kart.drifting ? kart.driftDir * 0.16 : 0) + (kart.steerVis || 0) * Math.min(0.07, Math.abs(kart.speed) / 7000);
   ctx.rotate(lean);
+  if (kart.boost > 0) ctx.scale(1.045, 0.965); // boost stretch
 
-  // Wheels with spinning hubs.
+  // Wheels with spinning hubs; the fronts visibly turn with steering.
   for (const [wx, wy] of [[19, -21], [19, 21], [-19, -22], [-19, 22]]) {
+    ctx.save(); ctx.translate(wx, wy);
+    if (wx > 0) ctx.rotate((kart.steerVis || 0) * 0.48);
     ctx.fillStyle = '#141a26';
-    roundRect(ctx, wx - 10, wy - 7, 20, 14, 5); ctx.fill();
+    roundRect(ctx, -10, -7, 20, 14, 5); ctx.fill();
     ctx.fillStyle = '#c8d4e2';
-    ctx.beginPath(); ctx.arc(wx, wy, 4.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 4.4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#5a6a7e'; ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(wx + Math.cos(kart.wheelSpin) * 4, wy + Math.sin(kart.wheelSpin) * 4);
-    ctx.lineTo(wx - Math.cos(kart.wheelSpin) * 4, wy - Math.sin(kart.wheelSpin) * 4);
+    ctx.moveTo(Math.cos(kart.wheelSpin) * 4, Math.sin(kart.wheelSpin) * 4);
+    ctx.lineTo(-Math.cos(kart.wheelSpin) * 4, -Math.sin(kart.wheelSpin) * 4);
     ctx.stroke();
+    ctx.restore();
   }
   // Boost flames.
   if (kart.boost > 0) {
@@ -1040,21 +1081,39 @@ function renderWorld() {
   }
   ctx.restore();
 
-  // Aurora ribbons and falling snow over the whole frame.
+  // Aurora: layered ribbons, hanging curtain rays, twinkling stars, snow.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (let band = 0; band < 3; band++) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 190);
-    const colors = ['rgba(64,255,180,', 'rgba(80,200,255,', 'rgba(170,120,255,'];
-    grad.addColorStop(0, colors[band] + '0.20)');
+  for (let i = 0; i < 110; i++) {
+    const sx = (i * 137.5) % W, sy = (i * 61.3) % 300;
+    ctx.globalAlpha = 0.15 + 0.4 * Math.abs(Math.sin(game.time * 1.4 + i * 1.7));
+    ctx.fillStyle = '#eaf7ff';
+    ctx.beginPath(); ctx.arc(sx, sy, i % 7 === 0 ? 2 : 1.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (let band = 0; band < 4; band++) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 250);
+    const colors = ['rgba(64,255,180,', 'rgba(80,220,255,', 'rgba(170,120,255,', 'rgba(46,230,200,'];
+    grad.addColorStop(0, colors[band] + (band === 0 ? '0.20)' : '0.12)'));
+    grad.addColorStop(0.7, colors[band] + '0.05)');
     grad.addColorStop(1, colors[band] + '0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    for (let x = 0; x <= W; x += 64) {
-      ctx.lineTo(x, 66 + band * 34 + Math.sin(x * 0.006 + game.time * (0.5 + band * 0.22) + band * 2) * 30);
+    for (let x = 0; x <= W; x += 48) {
+      ctx.lineTo(x, 84 + band * 40 + Math.sin(x * 0.005 + game.time * (0.5 + band * 0.2) + band * 2.1) * 38);
     }
     ctx.lineTo(W, 0); ctx.closePath(); ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (let x = 8; x < W; x += 17) { // curtain rays under the main band
+    const wave = Math.sin(x * 0.005 + game.time * 0.5);
+    const top = 66 + wave * 34, len = 60 + 46 * (0.5 + 0.5 * Math.sin(x * 0.021 + game.time * 0.9));
+    const ray = ctx.createLinearGradient(0, top, 0, top + len);
+    ray.addColorStop(0, 'rgba(90,255,195,0.07)');
+    ray.addColorStop(1, 'rgba(90,255,195,0)');
+    ctx.strokeStyle = ray; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + wave * 16, top + len); ctx.stroke();
   }
   ctx.restore();
   ctx.fillStyle = 'rgba(240,250,255,0.75)';
@@ -1103,8 +1162,12 @@ function drawHUD() {
   if (!p) return;
   const sorted = updatePlaces();
 
-  // Position + lap, top left.
+  // Position + lap, top left (flashes when your place changes).
   panel(22, 20, 196, 108);
+  if (game.placeFlash > 0) {
+    ctx.fillStyle = `rgba(46,230,200,${game.placeFlash * 0.32})`;
+    roundRect(ctx, 22, 20, 196, 108, 16); ctx.fill();
+  }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#8fd8ef';
   ctx.font = 'bold 14px system-ui, sans-serif';
@@ -1118,6 +1181,10 @@ function drawHUD() {
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 15px system-ui, sans-serif';
   ctx.fillText(`LAP ${Math.min(LAPS, p.lap)} / ${LAPS}`, 42, 120);
+  for (let i = 0; i < LAPS; i++) {
+    ctx.fillStyle = i < p.lap - 1 ? '#2ee6c8' : i === p.lap - 1 ? '#ffd93d' : 'rgba(255,255,255,0.22)';
+    ctx.beginPath(); ctx.arc(140 + i * 16, 114, 5.5, 0, Math.PI * 2); ctx.fill();
+  }
 
   // Standings strip under it.
   panel(22, 140, 196, 8 * 25 + 16, 0.6);
@@ -1142,7 +1209,7 @@ function drawHUD() {
   });
 
   // Race clock + laps times, top centre.
-  panel(W / 2 - 128, 20, 256, 66, 0.62);
+  panel(W / 2 - 148, 20, 296, 88, 0.62);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 30px system-ui, sans-serif';
@@ -1150,6 +1217,25 @@ function drawHUD() {
   ctx.fillStyle = '#8fd8ef';
   ctx.font = 'bold 12.5px system-ui, sans-serif';
   ctx.fillText(`LAST ${fmtTime(p.lastLap)}   BEST ${fmtTime(p.bestLap)}`, W / 2, 76);
+  // Whole-race progress: every kart as a dot on the road to the checker.
+  const barX = W / 2 - 128, barW = 256;
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(ctx, barX, 88, barW, 9, 4.5); ctx.fill();
+  ctx.fillStyle = 'rgba(46,230,200,0.55)';
+  roundRect(ctx, barX, 88, barW * Math.max(0, Math.min(1, p.progress / (LAPS * track.length))), 9, 4.5); ctx.fill();
+  for (let i = 1; i < LAPS; i++) {
+    ctx.fillStyle = 'rgba(6,18,31,0.65)';
+    ctx.fillRect(barX + barW * i / LAPS - 1, 88, 2, 9);
+  }
+  for (const kart of [...game.karts].sort((a, b) => a.isPlayer - b.isPlayer)) {
+    const kx = barX + barW * Math.max(0, Math.min(1, kart.progress / (LAPS * track.length)));
+    ctx.fillStyle = kart.color;
+    ctx.strokeStyle = kart.isPlayer ? '#ffffff' : 'rgba(6,18,31,0.8)';
+    ctx.lineWidth = kart.isPlayer ? 2.2 : 1.1;
+    ctx.beginPath(); ctx.arc(kx, 92.5, kart.isPlayer ? 6.5 : 4.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.fillText('🏁', barX + barW + 2, 97);
   ctx.textAlign = 'left';
   // Wrong-way warning, flashing under the clock.
   if (p.wrongWay > 18 && game.state === 'race' && Math.floor(game.time * 3) % 2 === 0) {
@@ -1157,9 +1243,9 @@ function drawHUD() {
     ctx.textAlign = 'center';
     ctx.font = '900 30px system-ui, sans-serif';
     ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(60,4,10,0.9)';
-    ctx.strokeText('⚠ WRONG WAY!', W / 2, 126);
+    ctx.strokeText('⚠ WRONG WAY!', W / 2, 146);
     ctx.fillStyle = '#ff5f6e';
-    ctx.fillText('⚠ WRONG WAY!', W / 2, 126);
+    ctx.fillText('⚠ WRONG WAY!', W / 2, 146);
     ctx.restore();
   }
 
@@ -1205,8 +1291,11 @@ function drawHUD() {
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
   roundRect(ctx, 42, H - 94, 64, 64, 13); ctx.fill();
-  ctx.strokeStyle = p.item ? '#ffd93d' : 'rgba(143,216,239,0.4)';
-  ctx.lineWidth = 2.4; ctx.stroke();
+  const readyPulse = p.item && p.roulette <= 0 ? 0.65 + Math.sin(game.time * 7) * 0.35 : 1;
+  ctx.strokeStyle = p.item ? `rgba(255,217,61,${readyPulse})` : 'rgba(143,216,239,0.4)';
+  ctx.lineWidth = p.item && p.roulette <= 0 ? 3.6 : 2.4;
+  if (p.item && p.roulette <= 0) { ctx.shadowColor = '#ffd93d'; ctx.shadowBlur = 14 * readyPulse; }
+  ctx.stroke(); ctx.shadowBlur = 0;
   ctx.restore();
   if (p.item) {
     const shown = p.roulette > 0 ? ITEMS[Math.floor(game.time * 14) % ITEMS.length] : p.item;
@@ -1252,6 +1341,14 @@ function drawHUD() {
   ctx.lineWidth = 13; ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255,255,255,0.14)';
   ctx.beginPath(); ctx.arc(cx, cy + 8, 62, Math.PI * 0.78, Math.PI * 2.22); ctx.stroke();
+  ctx.strokeStyle = 'rgba(220,240,250,0.55)'; ctx.lineWidth = 2.4;
+  for (let i = 0; i <= 8; i++) {
+    const a = Math.PI * (0.78 + 1.44 * i / 8);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 76, cy + 8 + Math.sin(a) * 76);
+    ctx.lineTo(cx + Math.cos(a) * 84, cy + 8 + Math.sin(a) * 84);
+    ctx.stroke();
+  }
   const ratio = Math.max(0, Math.min(1, Math.abs(p.speed) / 640));
   ctx.strokeStyle = p.boost > 0 ? '#ffb84d' : '#2ee6c8';
   ctx.beginPath(); ctx.arc(cx, cy + 8, 62, Math.PI * 0.78, Math.PI * (0.78 + 1.44 * ratio)); ctx.stroke();
@@ -1310,7 +1407,7 @@ function drawBanner() {
 function drawCountdown() {
   const lights = game.countStage >= 1 && game.countStage <= 3 ? game.countStage : 0;
   ctx.save();
-  panel(W / 2 - 150, 108, 300, 104, 0.8);
+  panel(W / 2 - 170, 108, 340, 148, 0.82);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#8fd8ef';
   ctx.font = 'bold 15px system-ui, sans-serif';
@@ -1330,6 +1427,21 @@ function drawCountdown() {
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 19px system-ui, sans-serif';
   ctx.fillText(lights ? 'READY…' : 'ON THE GRID', W / 2, 206);
+  // Rev meter: tap W in the green just before GO for a rocket start.
+  const rev = Math.min(1, game.revHeld / 1.2);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(ctx, W / 2 - 128, 218, 256, 11, 5.5); ctx.fill();
+  ctx.fillStyle = 'rgba(46,230,200,0.85)';
+  roundRect(ctx, W / 2 - 128 + 256 * 0.03, 218, 256 * 0.39, 11, 5.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,95,110,0.8)';
+  roundRect(ctx, W / 2 - 128 + 256 * 0.92, 218, 256 * 0.08, 11, 5.5); ctx.fill();
+  if (rev > 0) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(W / 2 - 130 + 256 * rev, 214, 4, 19);
+  }
+  ctx.fillStyle = '#cfe8f4';
+  ctx.font = 'bold 13.5px system-ui, sans-serif';
+  ctx.fillText('tap W in the green = ROCKET START', W / 2, 246);
   ctx.restore();
 }
 
@@ -1369,6 +1481,66 @@ function drawMenu() {
   ctx.font = '16.5px system-ui, sans-serif';
   ctx.fillText('You start 5th on the grid. Drift the lantern bends, tow a rival for a', 72, 366);
   ctx.fillText('slipstream, and cross the checker first.', 72, 390);
+  for (let i = 0; i < 28; i++) { // checker strip under the pitch
+    ctx.fillStyle = i % 2 ? '#10141f' : '#f4f7fb';
+    ctx.fillRect(72 + i * 18, 402, 18, 9);
+    ctx.fillStyle = i % 2 ? '#f4f7fb' : '#10141f';
+    ctx.fillRect(72 + i * 18, 411, 18, 9);
+  }
+  // Tonight's grid + item guide, right side.
+  panel(848, 78, 364, 318, 0.8);
+  ctx.fillStyle = '#2ee6c8';
+  ctx.font = '900 16px system-ui, sans-serif';
+  ctx.fillText("★ TONIGHT'S GRID — 8 KARTS, 5 LAPS", 872, 110);
+  RIVALS.forEach((r, i) => {
+    const x = 872 + (i % 2) * 176, y = 142 + Math.floor(i / 2) * 34;
+    ctx.fillStyle = r.color;
+    roundRect(ctx, x, y - 14, 20, 17, 4); ctx.fill();
+    ctx.fillStyle = '#eaf4fb';
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText(r.name, x + 30, y);
+  });
+  ctx.fillStyle = PLAYER_COLORS[game.playerColor].color;
+  roundRect(ctx, 1048, 244, 20, 17, 4); ctx.fill();
+  ctx.fillStyle = '#2ee6c8';
+  ctx.font = '900 15px system-ui, sans-serif';
+  ctx.fillText('YOU · 5TH', 1078, 258);
+  ctx.fillStyle = '#8fd8ef';
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.fillText('RAINBOW BOXES DROP:', 872, 292);
+  ITEMS.forEach((item, i) => {
+    const x = 900 + i * 84;
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    roundRect(ctx, x - 34, 304, 68, 68, 13); ctx.fill();
+    ctx.strokeStyle = 'rgba(143,216,239,0.4)'; ctx.lineWidth = 1.6; ctx.stroke();
+    drawItemIcon(ctx, item, x, 332, 42);
+    ctx.fillStyle = '#cfe8f4';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ITEM_LABEL[item].split(' ')[0], x, 364);
+    ctx.textAlign = 'left';
+  });
+  // Your kart, big, in the colour you picked.
+  ctx.save();
+  ctx.translate(1030, 540);
+  const halo = ctx.createRadialGradient(0, 0, 10, 0, 0, 150);
+  halo.addColorStop(0, PLAYER_COLORS[game.playerColor].color + '44');
+  halo.addColorStop(1, PLAYER_COLORS[game.playerColor].color + '00');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(0, 0, 150, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(-0.42 + Math.sin(game.time * 1.6) * 0.05);
+  ctx.scale(2.35, 2.35);
+  drawKartAt({ name: 'YOU', ...PLAYER_COLORS[game.playerColor], isPlayer: false, slot: 4,
+    x: 0, y: 0, angle: 0, speed: 0, boost: 1, shield: 0, slow: 0, spin: 0,
+    drifting: false, driftDir: 0, steerVis: 0.5, wheelSpin: game.time * 9, portrait: true });
+  ctx.restore();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 17px system-ui, sans-serif';
+  ctx.strokeStyle = 'rgba(4,14,26,0.85)'; ctx.lineWidth = 5;
+  ctx.strokeText('YOUR KART — TAP A COLOUR TO RESPRAY', 1030, 668);
+  ctx.fillText('YOUR KART — TAP A COLOUR TO RESPRAY', 1030, 668);
+  ctx.textAlign = 'left';
 
   ctx.fillStyle = '#8fd8ef';
   ctx.font = 'bold 14px system-ui, sans-serif';
@@ -1414,7 +1586,10 @@ function drawMenu() {
     g.addColorStop(0, hover ? '#5ff5d8' : '#2ee6c8');
     g.addColorStop(1, hover ? '#ffb84d' : '#ff9a3d');
     ctx.fillStyle = g;
+    ctx.shadowColor = 'rgba(46,230,200,0.85)';
+    ctx.shadowBlur = 18 + Math.sin(game.time * 4) * 8;
     roundRect(ctx, 72, 656, 300, 74, 18); ctx.fill();
+    ctx.shadowBlur = 0;
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = '#06302a';
     ctx.font = '900 31px system-ui, sans-serif';
@@ -1616,9 +1791,9 @@ function stageShot(name) {
     game.state = 'countdown';
     game.countStage = 2;
     game.countdown = 1.6;
-    game.camera.zoom = 0.84;
+    game.camera.zoom = 0.88;
     const focus = track.pointAt(-120, 0);
-    game.camera.x = focus.x + 210; game.camera.y = focus.y - 30;
+    game.camera.x = focus.x + 175; game.camera.y = focus.y - 52;
     for (const kart of game.karts) spray(kart, 'rgba(220,235,245,0.9)', 3, 0.4);
   } else if (name === 'race') {
     game.state = 'race';

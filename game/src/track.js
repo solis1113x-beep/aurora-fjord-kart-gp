@@ -119,14 +119,33 @@ export class Track {
     const g = c.getContext('2d');
     const rnd = mulberry(20261223);
 
-    // Fjord water around the island, with drifting ice.
+    // Fjord water: deep gradient, aurora reflections, wave shimmer, ice.
     const water = g.createLinearGradient(0, 0, WORLD.w, WORLD.h);
-    water.addColorStop(0, '#0a2e44'); water.addColorStop(0.55, '#0d3d56'); water.addColorStop(1, '#082638');
+    water.addColorStop(0, '#0b3550'); water.addColorStop(0.45, '#0e4a66');
+    water.addColorStop(0.75, '#0a3a56'); water.addColorStop(1, '#07263c');
     g.fillStyle = water; g.fillRect(0, 0, WORLD.w, WORLD.h);
+    g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    const refl = ['46,230,180', '80,200,255', '170,120,255', '46,230,200'];
+    for (let i = 0; i < 150; i++) {
+      const x = rnd() * WORLD.w, y = rnd() * WORLD.h, len = 34 + rnd() * 120;
+      g.strokeStyle = `rgba(${refl[i % 4]},${0.03 + rnd() * 0.07})`;
+      g.lineWidth = 3 + rnd() * 9;
+      g.beginPath(); g.moveTo(x, y);
+      g.quadraticCurveTo(x + len * 0.5, y + (rnd() - 0.5) * 26, x + len, y + (rnd() - 0.5) * 14);
+      g.stroke();
+    }
+    for (let i = 0; i < 420; i++) { // moonlit wave flecks
+      const x = rnd() * WORLD.w, y = rnd() * WORLD.h;
+      g.strokeStyle = `rgba(210,240,255,${0.05 + rnd() * 0.16})`;
+      g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8 + rnd() * 26, y); g.stroke();
+    }
+    g.restore();
     for (let i = 0; i < 260; i++) {
       const x = rnd() * WORLD.w, y = rnd() * WORLD.h, r = 4 + rnd() * 26;
       g.fillStyle = `rgba(190,230,245,${0.05 + rnd() * 0.13})`;
       g.beginPath(); g.ellipse(x, y, r, r * 0.45, rnd() * 3, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(235,250,255,0.20)'; g.lineWidth = 1.4; g.stroke();
     }
 
     // Island landmass: a fat stroke following the circuit, then a soft fill.
@@ -136,6 +155,8 @@ export class Track {
       g.closePath();
     };
     g.lineJoin = 'round'; g.lineCap = 'round';
+    path(); g.strokeStyle = 'rgba(214,240,248,0.55)'; g.lineWidth = 592; g.stroke(); // foam shore
+    path(); g.strokeStyle = 'rgba(150,205,220,0.35)'; g.lineWidth = 574; g.stroke();
     path(); g.strokeStyle = '#123f33'; g.lineWidth = 560; g.stroke();
     path(); g.strokeStyle = '#17503f'; g.lineWidth = 470; g.stroke();
     path(); g.fillStyle = '#1a5a44'; g.fill();
@@ -147,11 +168,25 @@ export class Track {
       g.fillStyle = rnd() < 0.55 ? `rgba(225,242,250,${0.10 + rnd() * 0.22})` : `rgba(16,70,50,${0.12 + rnd() * 0.2})`;
       g.beginPath(); g.ellipse(x, y, r, r * 0.55, rnd() * 3, 0, Math.PI * 2); g.fill();
     }
-    // Frozen pond inside the infield.
-    g.fillStyle = '#9fd4e8';
+    // Frozen pond inside the infield: aurora sheen over blue ice.
+    const pond = g.createRadialGradient(1080, 810, 40, 1180, 880, 330);
+    pond.addColorStop(0, '#c4e9f4'); pond.addColorStop(0.55, '#8fcbe4'); pond.addColorStop(1, '#5f9fc4');
+    g.fillStyle = pond;
     g.beginPath(); g.ellipse(1180, 880, 300, 165, -0.25, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.5)';
-    g.beginPath(); g.ellipse(1090, 830, 180, 80, -0.25, 0, Math.PI * 2); g.fill();
+    g.save();
+    g.beginPath(); g.ellipse(1180, 880, 300, 165, -0.25, 0, Math.PI * 2); g.clip();
+    g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (let i = 0; i < 34; i++) {
+      const y = 740 + rnd() * 280, x = 900 + rnd() * 220, len = 90 + rnd() * 240;
+      g.strokeStyle = `rgba(${['46,230,180', '120,220,255', '190,150,255'][i % 3]},${0.05 + rnd() * 0.09})`;
+      g.lineWidth = 3 + rnd() * 7;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y - 18 - rnd() * 30); g.stroke();
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(240,252,255,0.75)'; g.lineWidth = 5;
+    g.beginPath(); g.ellipse(1180, 880, 298, 163, -0.25, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(1090, 830, 150, 62, -0.25, 0, Math.PI * 2); g.fill();
     g.strokeStyle = 'rgba(70,130,165,0.55)'; g.lineWidth = 3;
     for (let i = 0; i < 7; i++) {
       g.beginPath();
